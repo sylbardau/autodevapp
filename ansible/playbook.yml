@@ -1,0 +1,46 @@
+---
+- name: déploiement autodevapp
+  hosts: deploy #pour les test a modifier en deploy pour le serveur
+  become: true
+  gather_facts: true
+
+  vars:
+    site_dir: /opt/site-python
+    site_port: 8000
+
+  tasks:
+    - name: Afficher la machine cible
+      ansible.builtin.debug:
+        msg: "Déploiement sur {{ inventory_hostname }}"
+
+    - name: Créer un dossier de test
+      ansible.builtin.file:
+        path: /tmp/autodevapp-test
+        state: directory
+        mode: "0755"
+
+    - name: installation de dockers
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - python3-docker
+          - python3-flask
+        state: present
+        update_cache: true
+    
+    - name: Activer et démarrer Docker
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Lancer Grafana dans un conteneur
+      community.docker.docker_container:
+        name: grafana
+        image: grafana/grafana:latest
+        state: started
+        restart_policy: unless-stopped
+        published_ports:
+          - "3000:3000"
+        volumes:
+          - grafana-data:/var/lib/grafana
