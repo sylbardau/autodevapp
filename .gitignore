@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Django
+db.sqlite3
+staticfiles/
+
+# Secrets
+.env
+ansible/.vault_pass
+
+# Éditeurs
+.vscode/
+
+# Ansible
+*.retry

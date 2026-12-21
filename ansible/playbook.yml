@@ -1,40 +1,36 @@
 ---
 - name: déploiement autodevapp
-  hosts: deploy #pour les test a modifier en deploy pour le serveur
+  hosts: deploy
   become: true
   gather_facts: true
 
+  vars_files:
+    - vault.yml
+
   vars:
-    site_dir: /opt/site-python
+    site_dir: /opt/dockngo
     site_port: 8000
+    django_allowed_host: "192.168.1.39"
+    postgres_db: dockngo
+    postgres_user: dockngo
 
   tasks:
-    - name: Afficher la machine cible
-      ansible.builtin.debug:
-        msg: "Déploiement sur {{ inventory_hostname }}"
-
-    - name: Créer un dossier de test
-      ansible.builtin.file:
-        path: /tmp/autodevapp-test
-        state: directory
-        mode: "0755"
-
-    - name: installation de dockers
+    - name: Installer Docker et le plugin Compose
       ansible.builtin.apt:
         name:
           - docker.io
+          - docker-compose-v2
           - python3-docker
-          - python3-flask
         state: present
         update_cache: true
-    
+
     - name: Activer et démarrer Docker
       ansible.builtin.systemd:
         name: docker
         enabled: true
         state: started
 
-    - name: Lancer Grafana dans un conteneur
+    - name: Lancer Grafana
       community.docker.docker_container:
         name: grafana
         image: grafana/grafana:latest
@@ -44,3 +40,44 @@
           - "3000:3000"
         volumes:
           - grafana-data:/var/lib/grafana
+
+    - name: Créer le dossier de l'application
+      ansible.builtin.file:
+        path: "{{ site_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copier le code Django
+      ansible.posix.synchronize:
+        src: "{{ playbook_dir }}/../webapp/"
+        dest: "{{ site_dir }}/"
+        rsync_opts:
+          - "--exclude=.venv"
+          - "--exclude=__pycache__"
+          - "--exclude=db.sqlite3"
+          - "--exclude=.env"
+
+    - name: Générer le fichier .env
+      ansible.builtin.template:
+        src: templates/env.j2
+        dest: "{{ site_dir }}/.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Générer le docker-compose.yml
+      ansible.builtin.template:
+        src: templates/docker-compose.yml.j2
+        dest: "{{ site_dir }}/docker-compose.yml"
+        mode: "0644"
+
+    - name: Construire et lancer la stack
+      community.docker.docker_compose_v2:
+        project_src: "{{ site_dir }}"
+        build: always
+        state: present
+
+    - name: Appliquer les migrations
+      ansible.builtin.command: docker compose exec -T web python manage.py migrate
+      args:
+        chdir: "{{ site_dir }}"
+      changed_when: true
